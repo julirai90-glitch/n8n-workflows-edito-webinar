@@ -1,0 +1,590 @@
+{
+  "name": "Live-Transkription",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {
+          "download": true
+        }
+      },
+      "id": "5035b2ad-6747-42aa-96e8-4c7780a77792",
+      "name": "Telegram Sprachnachricht Empfang",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "position": [
+        -480,
+        -480
+      ],
+      "webhookId": "0c014cf2-d135-4f3c-a4f8-dbe2208a0879",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "DEINE_CREDENTIAL_ID",
+          "name": "Telegram account 3"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "1f44088e-291a-4f2b-b779-e0c45ee74541",
+              "operator": {
+                "type": "object",
+                "operation": "notEmpty"
+              },
+              "leftValue": "={{ $json.message.voice }}",
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a670be85-7cfe-4460-b7a4-0b785f287f35",
+      "name": "Check if Audio file",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        -256,
+        -480
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.message.voice.file_id }}",
+        "additionalFields": {}
+      },
+      "id": "4482d8f9-da46-4da6-ac23-416b15d13023",
+      "name": "Get a file",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -32,
+        -496
+      ],
+      "webhookId": "66e567c4-2b68-48bc-8077-bd8e773b8afa",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "DEINE_CREDENTIAL_ID",
+          "name": "Telegram account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "audio",
+        "operation": "transcribe",
+        "options": {
+          "language": "de"
+        }
+      },
+      "id": "a53c69a6-5ccc-460c-829b-eb36375ba364",
+      "name": "OpenAI Whisper Transkription",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "position": [
+        192,
+        -480
+      ],
+      "typeVersion": 1.8,
+      "credentials": {
+        "openAiApi": {
+          "id": "DEINE_CREDENTIAL_ID",
+          "name": "Somedia"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "829af12f-8a23-45b2-8a10-8ff7b9f8031c",
+              "name": "text",
+              "type": "string",
+              "value": "={{ $json.message.text }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bcdceed6-2980-403d-b5f8-5a70125eebe9",
+      "name": "Set field",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        192,
+        -288
+      ],
+      "typeVersion": 3.4
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "GPT-4O-MINI"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Du erhältst eine automatische Transkription eines Interviews oder Gesprächs. \nSchritt 1: Korrigiere offensichtliche Erkennungsfehler im Wortlaut. \n\n---\n\nSchritt 2: Erstelle eine prägnante 3 Schlagworte umfassende Zusammenfassung. Bleibe streng bei den Fakten – wenn du zu wenig Informationen hast, erstelle keine Zusammenfassung. \n\nAntworte NUR in diesem JSON-Format (kein Markdown drumherum):\n{\"wortlaut\": \"korrigierter Volltext\", \"schlagworte\": \"Zusammenfassung\"}\n\nHier die Transkription: {{ $json.text }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "87784996-8a24-4c3a-b5e4-32b26bc33df9",
+      "name": "LLM Korrektur und Zusammenfassung",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "position": [
+        416,
+        -400
+      ],
+      "typeVersion": 1.8,
+      "credentials": {
+        "openAiApi": {
+          "id": "DEINE_CREDENTIAL_ID",
+          "name": "Somedia"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "\nconst llmOutput = $input.first().json.message.content;\n\n// Trigger-agnostisch: Telegram ODER Webhook\nlet messageDate, caption, chatId, isVoice, user;\nlet wortlaut = '';\n\ntry {\n  // Telegram-Pfad\n  const telegramMsg = $('Telegram Sprachnachricht Empfang').first().json.message;\n  messageDate = new Date(telegramMsg.date * 1000);\n  isVoice = !!telegramMsg.voice;\n  caption = (telegramMsg.voice && telegramMsg.voice.caption)\n    ? telegramMsg.voice.caption.trim()\n    : (telegramMsg.caption || '').trim();\n  chatId = telegramMsg.chat.id || null;\n  user = telegramMsg.from?.first_name || '';\n  try {\n    wortlaut = $('OpenAI Whisper Transkription').first().json.text || '';\n  } catch(e) {\n    wortlaut = telegramMsg.text || '';\n  }\n} catch(e) {\n  // Webhook-Pfad\n  try {\n    const webhookData = $('Webhook Audio normalisieren').first().json;\n    messageDate = new Date(webhookData.timestamp || Date.now());\n    caption = webhookData.label || '';\n    user = webhookData.user || '';\n  } catch(e2) {\n    messageDate = new Date();\n    caption = '';\n    user = '';\n  }\n  chatId = null;\n  isVoice = true;\n  try {\n    wortlaut = $('OpenAI Whisper Transkription').first().json.text || '';\n  } catch(e2) {\n    wortlaut = '';\n  }\n}\n\nconst formattedDate = messageDate.toLocaleString('de-CH', {\n  hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich'\n});\nconst fullDate = messageDate.toLocaleString('de-CH', {\n  day: '2-digit', month: '2-digit', year: 'numeric',\n  hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich'\n});\n\nlet zusammenfassung = '';\ntry {\n  const parsed = JSON.parse(llmOutput);\n  wortlaut = parsed.wortlaut || wortlaut;\n  zusammenfassung = parsed.zusammenfassung || '';\n} catch(e) {\n  zusammenfassung = llmOutput.substring(0, 300);\n}\n\nconst userSuffix = user ? ' [' + user + ']' : '';\nconst titelZeile = caption\n  ? '## ' + formattedDate + ' \\u2013 ' + caption + userSuffix\n  : '## ' + formattedDate + userSuffix;\n\nconst docEntry = '\\n\\n' + titelZeile\n  + '\\n**Zusammenfassung:** ' + zusammenfassung\n  + '\\n\\n**Wortlaut:**\\n' + wortlaut\n  + '\\n\\n---';\n\nconst telegramMsg = '\\u2705 ' + (isVoice ? 'Transkription' : 'Notiz') + ' gespeichert (' + formattedDate + ')\\n\\n\\ud83d\\udccb ' + zusammenfassung;\n\nreturn [{json: {docEntry, telegramMsg, wortlaut, zusammenfassung, titel: caption, user, timestamp: fullDate, isVoice, chatId}}];\n"
+      },
+      "id": "cd4de130-b814-4e39-b1a1-93ea65a7d33d",
+      "name": "Text formatieren",
+      "type": "n8n-nodes-base.function",
+      "position": [
+        768,
+        -400
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentURL": "https://docs.google.com/document/d/DEINE_GOOGLE_DOC_ID/edit?tab=t.0",
+        "actionsUi": {
+          "actionFields": [
+            {
+              "action": "insert",
+              "text": "={{ $json.docEntry }}"
+            }
+          ]
+        }
+      },
+      "id": "4804411f-6e99-43fa-8c28-763c437b44d8",
+      "name": "In Google Doc speichern",
+      "type": "n8n-nodes-base.googleDocs",
+      "position": [
+        992,
+        -400
+      ],
+      "typeVersion": 2,
+      "credentials": {
+        "googleApi": {
+          "id": "DEINE_CREDENTIAL_ID",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "chatid-cond-1",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.chatId !== null && $json.chatId !== undefined }}",
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "78f02593-4e5c-4219-a19c-045b07fdb40d",
+      "name": "Hat Telegram chatId?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        1440,
+        -400
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Text formatieren').item.json.chatId }}",
+        "text": "={{ $('Text formatieren').item.json.telegramMsg }}",
+        "additionalFields": {}
+      },
+      "id": "8f3e3a6d-c2e6-4962-81a7-adce1cbd260e",
+      "name": "Bestätigung senden",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        1664,
+        -400
+      ],
+      "webhookId": "44e643aa-fae3-4658-857c-64f60a632c5a",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "DEINE_CREDENTIAL_ID",
+          "name": "Telegram account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "45725b38-c799-4334-991a-4e9081f9042c",
+        "options": {}
+      },
+      "id": "8bbb6baa-aeb8-4e06-b87b-bc13d924f788",
+      "name": "Webhook Audio Empfang",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        -256,
+        -144
+      ],
+      "webhookId": "45725b38-c799-4334-991a-4e9081f9042c",
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const VALID_PINS = ['DEIN_PIN'];\n\nconst item = $input.first();\nconst pinField = item.json?.body?.pin || item.json?.formData?.pin || item.json?.pin || '';\n\nif (!VALID_PINS.includes(pinField)) {\n  throw new Error('Ungueltiger PIN. Zugriff verweigert.');\n}\n\nconst labelField = item.json?.body?.label || item.json?.formData?.label || item.json?.label || '';\nconst userField = item.json?.body?.user || item.json?.formData?.user || item.json?.user || '';\nconst timestamp = Date.now();\nconst audioBinary = item.binary?.audio || item.binary?.data || (item.binary ? Object.values(item.binary)[0] : null);\nif (!audioBinary) {\n  throw new Error('Kein Audio im Webhook. POST mit multipart/form-data und Feld audio erwartet.');\n}\n\n// MIME-Type normalisieren: ';codecs=opus' o.ä. abschneiden, damit Whisper API das Format akzeptiert\nconst rawMime = audioBinary.mimeType || 'audio/webm';\nconst baseMime = rawMime.split(';')[0].trim();\nconst ext = baseMime.includes('ogg') ? 'ogg' : baseMime.includes('mp4') ? 'mp4' : baseMime.includes('mp3') ? 'mp3' : 'webm';\n\n// Direkt mutieren statt spread, damit n8n-interne Struktur erhalten bleibt\naudioBinary.fileName = 'audio.' + ext;\naudioBinary.fileExtension = ext;\naudioBinary.mimeType = baseMime;\n\nreturn [{\n  json: { label: labelField, user: userField, timestamp: timestamp, text: '' },\n  binary: { data: audioBinary }\n}];"
+      },
+      "id": "d2caa897-cbd9-4a51-be15-eecddcb0a1c2",
+      "name": "Webhook Audio normalisieren",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -32,
+        -144
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "DEINE_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Tabellenblatt1",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $('Text formatieren').item.json.timestamp }}",
+            "titel": "={{ $('Text formatieren').item.json.titel }}",
+            "zusammenfassung": "={{ $('Text formatieren').item.json.zusammenfassung }}",
+            "wortlaut": "={{ $('Text formatieren').item.json.wortlaut }}",
+            "user": "={{ $('Text formatieren').item.json.user }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "titel",
+              "displayName": "titel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "zusammenfassung",
+              "displayName": "zusammenfassung",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "wortlaut",
+              "displayName": "wortlaut",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "user",
+              "displayName": "user",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "name": "In Google Sheet speichern",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1216,
+        -400
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "DEINE_CREDENTIAL_ID",
+          "name": "20260326_LiveTicker-Sheet"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "error-trigger-live",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -480,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const errorData = $input.first().json;\nconst execution = errorData.execution || {};\nconst error = execution.error || {};\nconst lastNode = execution.lastNodeExecuted || 'unbekannt';\nconst errorMsg = error.message || 'Unbekannter Fehler';\nconst timestamp = new Date().toLocaleString('de-CH', { timeZone: 'Europe/Zurich' });\nconst workflowName = execution.workflowData?.name || 'Live-Transkription';\n\nconsole.log(`[${timestamp}] FEHLER in ${workflowName}`);\nconsole.log(`  Node: ${lastNode}`);\nconsole.log(`  Fehler: ${errorMsg}`);\n\nreturn [{\n  json: {\n    workflow: workflowName,\n    node: lastNode,\n    error: errorMsg,\n    timestamp: timestamp,\n    executionId: execution.id || null\n  }\n}];"
+      },
+      "id": "error-logger-live",
+      "name": "Fehler loggen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -256,
+        96
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Sprachnachricht Empfang": {
+      "main": [
+        [
+          {
+            "node": "Check if Audio file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check if Audio file": {
+      "main": [
+        [
+          {
+            "node": "Get a file",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set field",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get a file": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Whisper Transkription",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Whisper Transkription": {
+      "main": [
+        [
+          {
+            "node": "LLM Korrektur und Zusammenfassung",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set field": {
+      "main": [
+        [
+          {
+            "node": "LLM Korrektur und Zusammenfassung",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM Korrektur und Zusammenfassung": {
+      "main": [
+        [
+          {
+            "node": "Text formatieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text formatieren": {
+      "main": [
+        [
+          {
+            "node": "In Google Doc speichern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "In Google Doc speichern": {
+      "main": [
+        [
+          {
+            "node": "In Google Sheet speichern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hat Telegram chatId?": {
+      "main": [
+        [
+          {
+            "node": "Bestätigung senden",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Webhook Audio Empfang": {
+      "main": [
+        [
+          {
+            "node": "Webhook Audio normalisieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Audio normalisieren": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Whisper Transkription",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "In Google Sheet speichern": {
+      "main": [
+        [
+          {
+            "node": "Hat Telegram chatId?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fehler loggen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "binaryMode": "separate"
+  },
+  "activeVersionId": "405b7731-c939-4181-8a7d-bba19c20211b",
+  "versionCounter": 178,
+  "versionMetadata": {
+    "name": "Version 405b7731",
+    "description": ""
+  }
+}

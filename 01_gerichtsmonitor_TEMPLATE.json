@@ -1,0 +1,540 @@
+{
+  "name": "Bündner Gerichtsentscheide Monitor (final)",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "url": "https://entscheidsuche.gr.ch/tribunavtplus/rssfeed?locale=de",
+        "options": {}
+      },
+      "id": "2",
+      "name": "RSS Feed lesen",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        -96,
+        -864
+      ],
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f62a3bd1-7d72-442a-af9b-4cbba99b6d52",
+              "leftValue": "={{ $json.isoDate }}",
+              "rightValue": "={{ $today }}",
+              "operator": {
+                "type": "dateTime",
+                "operation": "afterOrEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "ignoreCase": true
+        }
+      },
+      "id": "3",
+      "name": "Filter: Nur heutige Entscheide",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        128,
+        -864
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.link }}",
+        "options": {
+          "redirect": {
+            "redirect": {}
+          }
+        }
+      },
+      "id": "5",
+      "name": "PDF herunterladen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1024,
+        -864
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        1248,
+        -864
+      ],
+      "id": "7b354b71-1e74-497f-8e7f-927365855f8b",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "sendTo": "DEINE-EMAIL@example.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "bccList": "KOLLEGE1@example.com, KOLLEGE2@example.com, KOLLEGE3@example.com, KOLLEGE4@example.com"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2048,
+        -768
+      ],
+      "id": "1cb9f8ce-b0de-47f4-a099-e1d0e74ac8c9",
+      "name": "Send a message",
+      "webhookId": "15b2e636-5ba0-40ae-8f80-600a30170c71",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "DEINE_CREDENTIAL_ID",
+          "name": "Gmail account terra"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sammle die HTML-Blöcke für alle Items\nconst htmlBlocks = [];\n\n// Aktuelles Datum für die E-Mail\nconst today = new Date();\nconst formattedDate = today.toLocaleDateString('de-CH');\n\n// Für jedes Item nur den Analysetext extrahieren\nfor (const item of items) {\n  // Die KI-Analyse aus Message a model\n  let analysisText = \"\";\n  if (item.json.message && item.json.message.content) {\n    analysisText = item.json.message.content;\n  }\n  \n  // Einfacher HTML-Block ohne Titel und ohne PDF-Link\n  const htmlBlock = `\n<div style=\"margin-bottom: 30px; padding: 15px; border: 1px solid #ccc; border-radius: 5px;\">\n  <div style=\"margin: 0; line-height: 1.5;\">\n    ${analysisText}\n  </div>\n</div>`;\n  \n  htmlBlocks.push(htmlBlock);\n}\n\n// Vollständiges HTML erstellen\nconst fullHTML = `\n<h1 style=\"color: #333; border-bottom: 2px solid #0066cc; padding-bottom: 10px;\">\n  Neue Bündner Gerichtsentscheide vom ${formattedDate}\n</h1>\n<p style=\"margin: 15px 0;\">Es wurden ${items.length} neue Entscheide gefunden:</p>\n${htmlBlocks.join('\\n')}\n<p style=\"color: #666; font-size: 0.9em; margin-top: 30px; border-top: 1px solid #eee; padding-top: 15px;\">\n  Diese E-Mail wurde automatisch generiert. Die Zusammenfassungen wurden mit KI erstellt und ersetzen nicht die Lektüre der vollständigen Gerichtsentscheide.\n</p>\n`;\n\n// Rückgabe eines einzelnen Items mit dem HTML\nreturn [\n  {\n    json: {\n      subject: `Neue Bündner Gerichtsentscheide vom ${formattedDate}`,\n      html: fullHTML,\n      count: items.length\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1824,
+        -768
+      ],
+      "id": "f0d4ff50-9c27-4633-befb-fb1666c33a86",
+      "name": "Code"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "DEINE_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Entscheide",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/DEINE_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Tabellenblatt1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/DEINE_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "URL": "={{ $('PDF herunterladen').item.json.link }}",
+            "Datum": "={{ $('PDF herunterladen').item.json.pubDate }}",
+            "Titel": "={{ $('PDF herunterladen').item.json.content }}",
+            "ID": "={{ $('Duplikate herausfiltern').item.json.title }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "URL",
+              "displayName": "URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Datum",
+              "displayName": "Datum",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Titel",
+              "displayName": "Titel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ID",
+              "displayName": "ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1536,
+        -960
+      ],
+      "id": "41479716-8367-4c81-9f6e-d51cf685120f",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleApi": {
+          "id": "DEINE_CREDENTIAL_ID",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-5-mini",
+          "mode": "list",
+          "cachedResultName": "GPT-5-MINI"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Du bist Journalist bei einer Zeitung und auf juristische Fragen spezialisiert. Fasse das folgende Urteil so präzise zusammen, dass es für Laien verständlich ist.\n\nBeginne mit einer kurzen Checkliste (3-7 Punkte), in der du intern planst, wie du das Urteil zusammenfasst: (1) Analyse des Urteilstextes, (2) Identifikation zentraler Fakten und Summen, (3) Strukturierte Wiedergabe in HTML, (4) Überprüfung der Schweizer Rechtschreibung und Formatvorgaben, (5) Validierung auf exakte Faktenwiedergabe und Einhaltung der HTML-Struktur.\n\nNutze für deine Antwort ausschliesslich HTML-formatierte Aufzählungen mit <ul> und <li> Tags und strukturiere sie exakt wie unten gezeigt:\n\n<ul>\n<li><strong>Titel:</strong> [Prägnanter Titel des Urteils, maximal 1 Satz]</li>\n<li><strong>Ort:</strong> [Wo hat das Geschehen stattgefunden? Beachte: Das Gericht ist zwar in Chur, aber es kann sein, dass der Fall woanders spielt. Oftmals ist es aber so stark anonymisiert, dass es schwer ist, den Ort zu bestimmen. In diesem Fall schreibe \"unbekannt\" oder \"Unsicher:\"vermuteter Ort\"\"\"]</li>\n<li><strong>Die Geschichte:</strong> [Was könnte interessant sein an diesem Urteil für ein allgemeines Publikum? Was ist die Story? Gibt es eine Kuriosität? Etwas Aussergewöhnliches? Fasse im Sinn eines \"Küchenzurufs\" zusammen]</li>\n<li><strong>Der Entscheid:</strong> [Zusammenfassung des Entscheids in maximal 4 Sätzen: Worum geht es bei diesem Fall, was ist das Resultat, und wo liegt der Kern der Geschichte]</li>\n<li><strong>Streitsumme:</strong> [Genaue Kosten und Summen, maximal 2 Sätze. Falls keine Angabe vorliegt: \"Nicht bekannt\" eintragen.]</li>\n<li><strong>Folgen:</strong> [Konkrete Folgen für Kläger, Beklagte und Kanton Graubünden, maximal 2-3 Sätze. Falls dazu keine Information vorhanden ist: \"Nicht bekannt\" eintragen.]</li>\n<li><strong>Relevanz:</strong> [Juristische Bedeutung, besondere Vorkommnisse oder Vorwürfe wie Körperverletzung, Veruntreuung, Betrug, Fahrlässigkeit, Vorsatz, Tötung, Drohung, und so weiter. 1 bis 3 Sätze. Falls keine Angabe möglich ist: \"Nicht bekannt\" eintragen.]</li>\n<li><strong>URL zum ganzen Urteil:</strong> [{{ $('PDF herunterladen').item.json.link }}]</li>\n</ul>\n\nNach der Ausgabe überprüfe intern kurz, ob die HTML-Struktur exakt eingehalten wurde und alle Felder korrekt befüllt sind. Bei Abweichungen oder fehlenden Informationen, selbstkorrigiere gemäß Vorgaben.\n\nWICHTIG:\n1. Gib die Antwort als reines HTML zurück, OHNE jegliche Markdown-Formatierung.\n2. Beginne und ende NICHT mit Anführungszeichen, Codeblöcken oder ähnlichem.\n3. Verwende die <ul> und <li> Tags genau wie oben vorgegeben.\n4. Beachte die Schweizer Rechtschreibung, benutze ss statt ß.\n5. Halte dich exakt an die Fakten im Text.\n6. Wenn ein Feld nicht befüllt werden kann, trage \"Nicht bekannt\" ein.\n\nHier das Urteil: {{ $json.text }}\n\n## Output Format\nDie Antwort MUSS exakt in folgender HTML-Struktur ausgegeben werden:\n\n<ul>\n<li><strong>Titel:</strong> [Titel]</li>\n<li><strong>Ort:</strong> [Ort]</li>\n<li><strong>Die Geschichte:</strong> [Geschichte]</li>\n<li><strong>Der Entscheid:</strong> [Zusammenfassung]</li>\n<li><strong>Streitsumme:</strong> [Summen oder \"Nicht bekannt\"]</li>\n<li><strong>Folgen:</strong> [Folgen oder \"Nicht bekannt\"]</li>\n<li><strong>Relevanz:</strong> [Relevanz oder \"Nicht bekannt\"]</li>\n<li><strong>URL zum ganzen Urteil:</strong> [Link oder \"Nicht bekannt\"]</li>\n</ul>\n\nEs dürfen keine anderen Felder oder Formatierungen verwendet werden."
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        1472,
+        -768
+      ],
+      "id": "4e223cb0-d332-416b-bcab-c21c149e8223",
+      "name": "Message a model",
+      "executeOnce": false,
+      "credentials": {
+        "openAiApi": {
+          "id": "DEINE_CREDENTIAL_ID",
+          "name": "Somedia"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "DEINE_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Entscheide",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/DEINE_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Tabellenblatt1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/DEINE_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "URL",
+              "lookupValue": "={{ $json.link }}"
+            }
+          ]
+        },
+        "combineFilters": "OR",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        352,
+        -944
+      ],
+      "id": "cbc3efe7-b1a9-46ab-90cc-a8086a2359e3",
+      "name": "Get row(s) in sheet",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleApi": {
+          "id": "DEINE_CREDENTIAL_ID",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "merge-node-123",
+      "name": "Merge RSS und Sheet Data",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        576,
+        -864
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Intelligente Duplikatsprüfung\nconst newDecisions = [];\nconst processedUrls = new Set();\n\n// Alle Google Sheets URLs sammeln (= bereits verarbeitete Entscheide)\nfor (const item of items) {\n  if (item.json.URL) {\n    // Das ist eine Google Sheets Zeile\n    processedUrls.add(item.json.URL);\n  }\n}\n\n// Nur neue RSS-Entscheide durchlassen\nfor (const item of items) {\n  if (item.json.link && !item.json.URL) {\n    // Das ist ein RSS-Entscheid (hat .link, aber kein .URL)\n    if (!processedUrls.has(item.json.link)) {\n      // Noch nicht verarbeitet!\n      newDecisions.push({\n        json: {\n          ...item.json,\n          // Originale RSS-Daten beibehalten\n        }\n      });\n    }\n  }\n}\n\nconsole.log(`Gefunden: ${items.length} Items total`);\nconsole.log(`Bereits verarbeitet: ${processedUrls.size} URLs`);\nconsole.log(`Neue Entscheide: ${newDecisions.length}`);\n\nreturn newDecisions;"
+      },
+      "id": "duplicate-checker",
+      "name": "Duplikate herausfiltern",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        -864
+      ]
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        -544
+      ],
+      "id": "8979485f-3b8a-4c1f-af24-d74e1c82ed43",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "sendTo": "DEINE-EMAIL@example.com",
+        "subject": "Gerichtsmonitor failed!!!",
+        "message": "={{ $json.execution.error.message }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        -96,
+        -544
+      ],
+      "id": "cea3bed1-69de-4645-b58b-5ef8b5ba6c33",
+      "name": "Send a message1",
+      "webhookId": "0d7b0472-497a-4029-85d5-86fdeca9c7b4",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "DEINE_CREDENTIAL_ID",
+          "name": "Gmail account terra"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "\nKOLLEGE1@example.com, KOLLEGE2@example.com, KOLLEGE3@example.com, KOLLEGE4@example.com",
+        "height": 576
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1984,
+        -912
+      ],
+      "id": "d13c9612-e113-41a4-a40d-7ee40817f020",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 4,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "0f5a4b2c-00df-4c8d-87ca-aa74b1c503da",
+      "name": "4-stündlicher Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        -864
+      ]
+    }
+  ],
+  "connections": {
+    "RSS Feed lesen": {
+      "main": [
+        [
+          {
+            "node": "Filter: Nur heutige Entscheide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter: Nur heutige Entscheide": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge RSS und Sheet Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "PDF herunterladen": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet": {
+      "main": [
+        [
+          {
+            "node": "Merge RSS und Sheet Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Duplikate herausfiltern": {
+      "main": [
+        [
+          {
+            "node": "PDF herunterladen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge RSS und Sheet Data": {
+      "main": [
+        [
+          {
+            "node": "Duplikate herausfiltern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Send a message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4-stündlicher Trigger": {
+      "main": [
+        [
+          {
+            "node": "RSS Feed lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Zurich",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed"
+  },
+  "activeVersionId": null,
+  "versionCounter": 1439,
+  "versionMetadata": {
+    "name": "Version 332037cc",
+    "description": ""
+  }
+}

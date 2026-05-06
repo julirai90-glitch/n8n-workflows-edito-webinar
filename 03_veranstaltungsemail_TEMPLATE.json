@@ -1,0 +1,321 @@
+{
+  "name": "Veranstaltungs-E-mail",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "1b008297-b878-46eb-8874-1d6a79d684e4",
+      "name": "Täglich 8 Uhr",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -2240,
+        160
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5b1a2e40-f3f1-419f-9a9c-541a3d967996",
+      "name": "API Seite 1 (1000 Events)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        -2016,
+        160
+      ],
+      "parameters": {
+        "url": "https://portacultura.gr.ch/api/search/?page=1&page_size=1000&archival_type=event&advanced_query=false&ordering=customfield_str_kp_dates",
+        "options": {}
+      }
+    },
+    {
+      "id": "87814363-e6be-48f9-86da-1400cdca2c72",
+      "name": "API Seite 2 (Rest)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        -1792,
+        160
+      ],
+      "parameters": {
+        "url": "https://portacultura.gr.ch/api/search/?page=2&page_size=1000&archival_type=event&advanced_query=false&ordering=customfield_str_kp_dates",
+        "options": {}
+      }
+    },
+    {
+      "id": "16553d43-fe45-4749-8627-527840043100",
+      "name": "Events parsen + 5T-Filter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1568,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const today = new Date(); today.setHours(0,0,0,0);\nconst endWin = new Date(today); endWin.setDate(today.getDate() + 4); endWin.setHours(23,59,59,999);\nconst SCHWELLE_TAGE = 180;\n\nfunction parseDateStr(s) {\n  const m = s.match(/(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})/);\n  if (!m) return null;\n  const d = new Date(+m[3], +m[2]-1, +m[1]);\n  return isNaN(d) ? null : d;\n}\nfunction parseAll(s) {\n  const out = [];\n  if (!s) return out;\n  const re = /(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})/g;\n  let m;\n  while ((m = re.exec(s)) !== null) {\n    const d = new Date(+m[3], +m[2]-1, +m[1]);\n    if (!isNaN(d)) out.push(d);\n  }\n  return out;\n}\n\nfunction isInWindow(dateText) {\n  if (!dateText) return false;\n  const rangeRe = /(\\d{1,2}\\.\\d{1,2}\\.\\d{4})\\s*-\\s*(\\d{1,2}\\.\\d{1,2}\\.\\d{4})/g;\n  const ranges = [];\n  let rm;\n  while ((rm = rangeRe.exec(dateText)) !== null) {\n    const s = parseDateStr(rm[1]); const e = parseDateStr(rm[2]);\n    if (s && e) ranges.push([s, e]);\n  }\n  for (const [s, e] of ranges) {\n    const days = (e - s) / 86400000;\n    if (days > SCHWELLE_TAGE) continue;\n    if (s <= endWin && e >= today) return true;\n  }\n  const noRanges = dateText.replace(rangeRe, '');\n  const singles = parseAll(noRanges);\n  for (const d of singles) if (d >= today && d <= endWin) return true;\n  return false;\n}\n\nfunction extractAndCheck(event) {\n  let dates = '';\n  if (event.custom_fields && Array.isArray(event.custom_fields)) {\n    for (const f of event.custom_fields) {\n      if (f.slug === 'kp_dates' && typeof f.value === 'string') {\n        dates = f.value.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();\n        break;\n      }\n    }\n  }\n  if (!isInWindow(dates)) return null;\n  const ev = {\n    id: event.pk,\n    title: event.title || 'Keine Titelangabe',\n    url: 'https://portacultura.gr.ch/records/' + event.pk,\n    date: dates, dates: dates,\n    locations: event.kp_locations_flat || [],\n    type: event.kp_type || []\n  };\n  if (event.custom_fields) {\n    for (const f of event.custom_fields) {\n      switch (f.slug) {\n        case 'kp_short_description': ev.description = f.value; break;\n        case 'kp_address': ev.address = f.value; break;\n        case 'kp_time': ev.time = f.value; break;\n        case 'kp_price': ev.price = f.value; break;\n        case 'kp_tickets': ev.ticketUrl = f.value; break;\n        case 'kp_location': ev.venue = f.value; break;\n      }\n    }\n  }\n  return ev;\n}\n\nconst p1 = $('API Seite 1 (1000 Events)').first().json;\nconst p2 = $input.first().json;\nconst allResults = [...(p1.results || []), ...(p2.results || [])];\nconsole.log('Pages: ' + (p1.results||[]).length + ' + ' + (p2.results||[]).length + ' = ' + allResults.length);\nconst filtered = [];\nfor (const event of allResults) {\n  const ev = extractAndCheck(event);\n  if (ev) filtered.push({ json: ev });\n}\nconsole.log('5T-Filter: ' + filtered.length + ' im Fenster');\nif (filtered.length === 0) return [{ json: { title: 'Keine Veranstaltungen', _noEvents: true } }];\nreturn filtered;"
+      }
+    },
+    {
+      "id": "ea2f7a33-e421-4cf0-a112-6c4db1fca684",
+      "name": "Alle Events sammeln",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        -896,
+        -112
+      ],
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {
+          "includeBinaries": false
+        }
+      }
+    },
+    {
+      "id": "e5ad7cf2-4c71-4d98-8b1c-aa536b452b77",
+      "name": "HTML-Mail bauen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -448,
+        -112
+      ],
+      "parameters": {
+        "jsCode": "const inputs = $input.all();\nlet combined;\nif (inputs.length === 0) combined = [];\nelse if (inputs.length === 1 && inputs[0].json && Array.isArray(inputs[0].json.data)) combined = inputs[0].json.data;\nelse combined = inputs.map(i => i.json).filter(Boolean);\n\nconst today = new Date(); today.setHours(0,0,0,0);\nconst endWin = new Date(today); endWin.setDate(today.getDate() + 4); endWin.setHours(23,59,59,999);\n\nfunction parseDateStr(s) {\n  const m = s.match(/(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})/);\n  if (!m) return null;\n  const d = new Date(+m[3], +m[2]-1, +m[1]);\n  return isNaN(d) ? null : d;\n}\nfunction parseAll(s) {\n  const out = [];\n  if (!s) return out;\n  const re = /(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})/g;\n  let m;\n  while ((m = re.exec(s)) !== null) {\n    const d = new Date(+m[3], +m[2]-1, +m[1]);\n    if (!isNaN(d)) out.push(d);\n  }\n  return out;\n}\nfunction fmt(d) { return ('0'+d.getDate()).slice(-2) + '.' + ('0'+(d.getMonth()+1)).slice(-2) + '.' + d.getFullYear(); }\n\nfunction analyseDates(item) {\n  const txt = item.dates || item.date || '';\n  const rangeRe = /(\\d{1,2}\\.\\d{1,2}\\.\\d{4})\\s*-\\s*(\\d{1,2}\\.\\d{1,2}\\.\\d{4})/g;\n  const ranges = [];\n  let m;\n  while ((m = rangeRe.exec(txt)) !== null) {\n    const s = parseDateStr(m[1]); const e = parseDateStr(m[2]);\n    if (s && e) ranges.push({ start: s, end: e, days: (e-s)/86400000 });\n  }\n  const noRanges = txt.replace(rangeRe, '');\n  const singles = parseAll(noRanges);\n  const inWin = singles.filter(d => d >= today && d <= endWin).sort((a,b)=>a-b);\n  const future = singles.filter(d => d > endWin).sort((a,b)=>a-b);\n  const activeRange = ranges.find(r => r.start <= endWin && r.end >= today && r.days <= 180);\n  let display = ''; let sortGroup = 2; let sortKey = 0;\n  if (inWin.length > 0) {\n    sortGroup = 0; sortKey = inWin[0].getTime();\n    display = inWin.map(fmt).join(', ');\n    if (future.length > 0) {\n      const f = future.slice(0,4).map(fmt).join(', ');\n      display += ' <span style=\"color:#888;font-size:0.9em;\">(weitere Termine: ' + f + (future.length > 4 ? '…' : '') + ')</span>';\n    }\n  } else if (activeRange) {\n    sortGroup = 1; sortKey = activeRange.start.getTime();\n    display = '<span style=\"color:#0066cc;font-weight:bold;\">Läuft aktuell</span> <span style=\"color:#666;\">(' + fmt(activeRange.start) + ' – ' + fmt(activeRange.end) + ')</span>';\n  } else { display = txt || 'Nicht angegeben'; }\n  return { display, sortGroup, sortKey };\n}\n\nfunction extractLocation(item) {\n  if (item.locations) {\n    if (typeof item.locations === 'object' && !Array.isArray(item.locations)) {\n      const v = Object.values(item.locations); if (v.length > 0) return v[0];\n    } else if (Array.isArray(item.locations) && item.locations.length > 0) return item.locations[0];\n    else if (typeof item.locations === 'string') return item.locations;\n  }\n  return item.venue || item.address || 'Ort nicht verfuegbar';\n}\n\nif (combined && Array.isArray(combined)) {\n  combined = combined.filter(i => !i._noEvents).map(i => {\n    const a = analyseDates(i);\n    return { ...i, location: extractLocation(i), _dateDisplay: a.display, _sortGroup: a.sortGroup, _sortKey: a.sortKey };\n  });\n  combined.sort((a, b) => (a._sortGroup - b._sortGroup) || (a._sortKey - b._sortKey));\n}\n\nlet h = '';\nif (combined && combined.length > 0) {\n  const c = combined.length;\n  h += '<h1 style=\"color:#333;border-bottom:2px solid #0066cc;padding-bottom:10px;\">' + c + ' Veranstaltung' + (c !== 1 ? 'en' : '') + '</h1>';\n  h += '<p>Aktuelle Termine zuerst, danach laufende Ausstellungen/Serien:</p>';\n  h += '<div style=\"margin:20px 0;padding:15px;background:#f5f5f5;border-radius:5px;\"><h3>Inhaltsverzeichnis:</h3><ol>';\n  combined.forEach((item, i) => {\n    h += '<li><a href=\"#event-' + i + '\" style=\"text-decoration:none;color:#0066cc;\">' + (item.title || 'Veranstaltung ' + (i+1)) + ' <span style=\"color:#888;\">— ' + item._dateDisplay + '</span></a></li>';\n  });\n  h += '</ol></div>';\n  combined.forEach((item, i) => {\n    h += '<div id=\"event-' + i + '\" style=\"margin-bottom:30px;border-bottom:1px solid #ccc;padding-bottom:20px;\">';\n    h += '<h2 style=\"color:#333;\">' + (i+1) + '. ' + (item.title || 'Ohne Titel') + '</h2>';\n    if (item.description) h += '<p style=\"font-style:italic;color:#555;\">' + item.description + '</p>';\n    h += '<table style=\"border-collapse:collapse;margin-bottom:15px;width:100%;max-width:600px;\">';\n    h += '<tr style=\"background:#f9f9f9;\"><td style=\"padding:8px 15px 8px 0;font-weight:bold;width:100px;vertical-align:top;\">Datum:</td><td>' + item._dateDisplay + '</td></tr>';\n    h += '<tr><td style=\"padding:8px 15px 8px 0;font-weight:bold;vertical-align:top;\">Zeit:</td><td>' + (item.time || 'Nicht angegeben') + '</td></tr>';\n    h += '<tr style=\"background:#f9f9f9;\"><td style=\"padding:8px 15px 8px 0;font-weight:bold;vertical-align:top;\">Ort:</td><td>' + (item.location || 'Nicht angegeben') + '</td></tr>';\n    h += '</table>';\n    h += '<div style=\"margin:15px 0;line-height:1.5;\">' + (item.content || item.description || 'Keine Beschreibung vorhanden') + '</div>';\n    h += '<p><a href=\"' + (item.url || '#') + '\" style=\"display:inline-block;background:#0066cc;color:white;padding:8px 15px;text-decoration:none;border-radius:4px;font-weight:bold;\">Mehr Informationen</a></p>';\n    h += '</div>';\n  });\n  h += '<div style=\"margin-top:30px;padding-top:20px;border-top:2px solid #0066cc;color:#666;font-size:0.9em;\"><p>' + c + ' Veranstaltung' + (c !== 1 ? 'en' : '') + '.</p></div>';\n} else {\n  h += '<div style=\"text-align:center;padding:40px 0;\"><h1 style=\"color:#666;\">Keine Veranstaltungen gefunden</h1></div>';\n}\nreturn { json: { formattedEmail: h } };"
+      }
+    },
+    {
+      "id": "e56da655-fd6a-4c6e-a406-2ba77e03bbf4",
+      "name": "Mail an Julian senden",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        -224,
+        -112
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "DEINE-EMAIL@example.com",
+        "subject": "=Veranstaltungen {{ $today.toFormat('dd.MM') }}–{{ $today.plus({days:4}).toFormat('dd.MM.yyyy') }}",
+        "emailType": "html",
+        "message": "={{ $json.formattedEmail }}",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "DEINE_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      },
+      "webhookId": "20564c75-6a6c-4fed-9296-65e962ecaf1d"
+    },
+    {
+      "id": "9518b8cb-ffae-4b4d-804c-9b4c1012ac18",
+      "name": "Detail-Seite laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        -896,
+        80
+      ],
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "25cf110b-1194-42f1-b63c-094a1e76e258",
+      "name": "Beschreibung extrahieren",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        -672,
+        80
+      ],
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "content",
+              "cssSelector": "meta[property=\"og:description\"]",
+              "returnValue": "attribute",
+              "attribute": "content"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1fc2dbd2-141d-4220-8c27-e28f1ffe504c",
+      "name": "Original + Beschreibung mergen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -448,
+        80
+      ],
+      "parameters": {
+        "jsCode": "const htmlData = $input.first().json;\nconst original = $('Loop: Detail pro Event').item.json;\nreturn [{ json: { ...original, content: htmlData.content || '' } }];"
+      }
+    },
+    {
+      "id": "8a5dcb39-1137-4a36-98bd-0f7a75214c3e",
+      "name": "Loop: Detail pro Event",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -1120,
+        160
+      ],
+      "parameters": {
+        "options": {
+          "reset": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Täglich 8 Uhr": {
+      "main": [
+        [
+          {
+            "node": "API Seite 1 (1000 Events)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API Seite 1 (1000 Events)": {
+      "main": [
+        [
+          {
+            "node": "API Seite 2 (Rest)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API Seite 2 (Rest)": {
+      "main": [
+        [
+          {
+            "node": "Events parsen + 5T-Filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Events parsen + 5T-Filter": {
+      "main": [
+        [
+          {
+            "node": "Loop: Detail pro Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alle Events sammeln": {
+      "main": [
+        [
+          {
+            "node": "HTML-Mail bauen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML-Mail bauen": {
+      "main": [
+        [
+          {
+            "node": "Mail an Julian senden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detail-Seite laden": {
+      "main": [
+        [
+          {
+            "node": "Beschreibung extrahieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Beschreibung extrahieren": {
+      "main": [
+        [
+          {
+            "node": "Original + Beschreibung mergen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Original + Beschreibung mergen": {
+      "main": [
+        [
+          {
+            "node": "Loop: Detail pro Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop: Detail pro Event": {
+      "main": [
+        [
+          {
+            "node": "Alle Events sammeln",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Detail-Seite laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed"
+  },
+  "activeVersionId": null,
+  "versionCounter": 235,
+  "versionMetadata": {
+    "name": "Version 4019bd82",
+    "description": ""
+  }
+}
